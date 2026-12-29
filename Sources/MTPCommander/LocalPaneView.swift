@@ -437,9 +437,9 @@ private struct FileIcon: View {
     let item: LocalEntry
     let size: CGFloat
     var body: some View {
-        if item.isPackage && size > 24 {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: item.id))
-                .resizable().aspectRatio(contentMode: .fit).frame(width: size, height: size)
+        // Finder aliases to applications can be regular files with an .app suffix.
+        if item.isPackage || item.name.lowercased().hasSuffix(".app") {
+            PackageIcon(item: item, size: size)
         } else {
             Image(systemName: item.iconName).resizable().aspectRatio(contentMode: .fit)
                 .foregroundStyle(Color(nsColor: item.tint)).frame(width: size, height: size * 0.86)

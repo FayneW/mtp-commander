@@ -3,10 +3,11 @@ import AppKit
 
 struct ContentView: View {
     @StateObject private var workspace = Workspace()
+    @StateObject private var sizing = WindowSizing()
 
     var body: some View {
         VStack(spacing: 0) {
-            TopBar(workspace: workspace, pane: workspace.current)
+            TopBar(workspace: workspace, pane: workspace.current, sizing: sizing)
             Rule()
             HStack(spacing: 0) {
                 if workspace.showSidebar {
@@ -19,7 +20,7 @@ struct ContentView: View {
             Rule()
             ActionBar(workspace: workspace, pane: workspace.current, jobs: workspace.jobs, mtp: workspace.mtp, transfers: workspace.jobs.transfers)
         }
-        .frame(minWidth: 940, minHeight: 590)
+        .frame(minWidth: 940, maxWidth: .infinity, minHeight: 590, maxHeight: .infinity)
         .ignoresSafeArea(.container, edges: .top)
         .tint(.brand)
         .background(Color.paper)
@@ -49,6 +50,7 @@ struct ContentView: View {
             workspace.refreshVolumes()
         }
         .focusedSceneObject(workspace)
+        .focusedSceneObject(sizing)
     }
 
     @ViewBuilder private var layoutContent: some View {
@@ -104,6 +106,8 @@ private struct TopBar: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var pane: PaneState
 
+    @ObservedObject var sizing: WindowSizing
+
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 5) {
@@ -112,8 +116,10 @@ private struct TopBar: View {
                     workspace.showSidebar.toggle()
                 }
             }.frame(width: 157)
-            Text("MTP Commander").font(.system(size: 15, weight: .semibold))
-            Spacer(minLength: 4)
+            Text("MTP Commander")
+                .font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .overlay(WindowTitleArea(sizing: sizing))
             if pane.kind == .local {
                 TopActions(workspace: workspace, store: pane.localStore)
             }
@@ -143,6 +149,12 @@ private struct TopBar: View {
             .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9))
             if pane.kind == .local {
                 SearchField(workspace: workspace, store: pane.localStore).id(pane.localStore.id)
+            }
+            if !sizing.fullScreen {
+                ToolButton(icon: sizing.maximized ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                           title: sizing.maximized ? "还原窗口  ⌃⌘M" : "最大化窗口  ⌃⌘M") {
+                    sizing.toggle()
+                }
             }
         }
         .padding(.trailing, 16)

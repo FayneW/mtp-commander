@@ -12,6 +12,7 @@ struct MTPCommanderApp: App {
 
 struct FileCommands: Commands {
     @FocusedObject private var workspace: Workspace?
+    @FocusedObject private var sizing: WindowSizing?
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -35,6 +36,9 @@ struct FileCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character(String(layout.rawValue))))
             }
             Divider()
+            Button(sizing?.maximized == true ? "还原窗口" : "最大化窗口") { sizing?.toggle() }
+                .keyboardShortcut("m", modifiers: [.command, .control])
+                .disabled(sizing == nil || sizing?.fullScreen == true || workspace?.dialog != nil || workspace?.tool != nil)
             Button("显示或隐藏侧边栏") { workspace?.showSidebar.toggle() }
                 .keyboardShortcut("s", modifiers: [.command, .option])
             Button("切换隐藏文件") { workspace?.local.showHiddenFiles.toggle() }

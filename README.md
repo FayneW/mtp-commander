@@ -18,6 +18,7 @@ A native macOS file manager built with SwiftUI and AppKit. Work across one to fo
 | 操作 | 入口 |
 | --- | --- |
 | 切换单栏至四栏 | ⌘1 至 ⌘4。拖动分隔线调整比例 |
+| 最大化或还原窗口 | 双击窗口标题、点击右上角的箭头，或按 ⌃⌘M。绿色窗口按钮仍可进入全屏 |
 | 切换活动栏和标签 | Tab、⇧Tab。⌘T 新建标签，⌘W 关闭 |
 | 输入路径、筛选、递归查找 | ⌘L、⌘F、⇧⌘F |
 | 显示隐藏文件、刷新 | ⇧⌘.、⌘R |

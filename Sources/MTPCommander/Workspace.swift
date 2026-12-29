@@ -105,6 +105,7 @@ final class Workspace: ObservableObject {
             guard let self else { return }
             for pane in self.panes { pane.tabs.forEach { $0.releaseCache() } }
             self.mtp.releaseCache()
+            Task { await PackageIcons.shared.clear() }
         }
         pressure.resume()
         mtp.resumable = jobs.transfers
