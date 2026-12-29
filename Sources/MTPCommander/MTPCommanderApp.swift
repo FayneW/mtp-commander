@@ -53,7 +53,12 @@ struct KeyboardRouter: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak workspace] event in
+        let pointer = WindowCursorRouter()
+        context.coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .mouseMoved]) { [weak view, weak workspace] event in
+            if event.type == .mouseMoved {
+                if let window = view?.window { pointer.moved(in: window, event: event) }
+                return event
+            }
             guard let workspace, let window = view?.window, window.isKeyWindow, event.window === window,
                   window.attachedSheet == nil, workspace.dialog == nil, workspace.tool == nil, NSApp.modalWindow == nil else { return event }
             let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])

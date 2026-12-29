@@ -24,6 +24,7 @@ enum PaneLayout: Int, Codable, CaseIterable, Identifiable {
 
 final class PaneState: ObservableObject, Identifiable {
     let id = UUID()
+    let columns: PaneColumns
     @Published var remote: RemotePath?
     @Published var kind: PaneKind
     @Published var deviceFolderId: UInt32 = 0
@@ -36,7 +37,8 @@ final class PaneState: ObservableObject, Identifiable {
     private var deviceHistory: [UInt32] = [0]
     private var deviceHistoryIndex = 0
 
-    init(directory: URL) {
+    init(directory: URL, slot: Int? = nil, defaults: UserDefaults = .standard) {
+        columns = PaneColumns(slot: slot, defaults: defaults)
         let tab = LocalStore(directory: directory)
         kind = .local
         tabs = [tab]

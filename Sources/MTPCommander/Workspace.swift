@@ -28,15 +28,18 @@ struct SavedWorkspace: Identifiable, Codable {
         let tabs: [Tab]
         let selected: Int
         let device: Bool
+        let widths: ColumnWidths?
 
         init(_ pane: PaneState) {
             tabs = pane.tabs.map(Tab.init)
             selected = pane.tabs.firstIndex { $0.id == pane.selectedID } ?? 0
             device = pane.kind == .device
+            widths = pane.columns.widths
         }
 
-        func restore() -> PaneState {
-            let pane = PaneState(directory: FileManager.default.homeDirectoryForCurrentUser)
+        func restore(slot: Int, defaults: UserDefaults) -> PaneState {
+            let pane = PaneState(directory: FileManager.default.homeDirectoryForCurrentUser, slot: slot, defaults: defaults)
+            if let widths { pane.columns.widths = widths }
             if !tabs.isEmpty { pane.tabs = tabs.map { $0.restore() } }
             if pane.tabs.indices.contains(selected) { pane.selectedID = pane.tabs[selected].id }
             pane.kind = device ? .device : .local
@@ -97,7 +100,9 @@ final class Workspace: ObservableObject {
         self.defaults = defaults
         let home = FileManager.default.homeDirectoryForCurrentUser
         panes = [home, URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/"),
-                 URL(fileURLWithPath: "/System/Applications/Utilities")].map(PaneState.init)
+                 URL(fileURLWithPath: "/System/Applications/Utilities")].enumerated().map {
+            PaneState(directory: $0.element, slot: $0.offset, defaults: defaults)
+        }
         favorites = defaults.stringArray(forKey: "favorites") ?? []
         saved = (try? JSONDecoder().decode([SavedWorkspace].self, from: defaults.data(forKey: "workspaces") ?? Data())) ?? []
         layout = PaneLayout(rawValue: defaults.integer(forKey: "layout")) ?? .two
@@ -158,7 +163,7 @@ final class Workspace: ObservableObject {
 
     func restore(_ saved: SavedWorkspace) {
         guard saved.panes.count == 4 else { return }
-        panes = saved.panes.map { $0.restore() }
+        panes = saved.panes.enumerated().map { $0.element.restore(slot: $0.offset, defaults: defaults) }
         layout = saved.layout
         active = (0..<layout.rawValue).contains(saved.active) ? saved.active : 0
     }

@@ -31,6 +31,7 @@ struct DevicePaneView: View {
     let downloadDirectory: () -> URL
     @State private var selection: Set<UInt32> = []
     @State private var filterText = ""
+    @State private var order = SortOrder()
     @State private var sheet: DeviceSheet?
     @State private var sheetText = ""
     @State private var destinationFolderId: UInt32? = 0
@@ -41,7 +42,7 @@ struct DevicePaneView: View {
     @FocusState private var pathFieldFocused: Bool
 
     private var filteredEntries: [MTPEntry] {
-        let entries = store.entries(folderId: pane.deviceFolderId)
+        let entries = store.entries(folderId: pane.deviceFolderId, order: order)
         let query = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty {
             return entries
@@ -61,9 +62,14 @@ struct DevicePaneView: View {
                 VStack(spacing: 0) {
                     header
                     Divider()
-                    columnHeader
-                    Divider()
-                    listContent
+                    let entries = filteredEntries
+                    FileTable(preferences: pane.columns, fields: [.name, .modified, .size], order: order,
+                              sort: { order.choose($0) }, sample: { field in
+                        if field == .modified { return ["2000-12-31 23:59"] }
+                        return entries.prefix(400).map(\.sizeText)
+                    }) { columns in
+                        listContent(entries, columns: columns)
+                    }
                 }
             }
         }
@@ -302,38 +308,22 @@ struct DevicePaneView: View {
         .padding(10)
     }
 
-    private var columnHeader: some View {
-        HStack(spacing: 12) {
-            Text("名称")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 60)
-            Text("大小")
-                .frame(width: 80, alignment: .trailing)
-            Text("修改时间")
-                .frame(width: 130, alignment: .leading)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Color(nsColor: .controlBackgroundColor))
-    }
-
-    private var listContent: some View {
+    private func listContent(_ entries: [MTPEntry], columns: FileColumns) -> some View {
         Group {
-            if filteredEntries.isEmpty {
+            if entries.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "folder")
                         .font(.system(size: 36))
                         .foregroundStyle(.tertiary)
-                    Text("空文件夹")
+                    Text(filterText.isEmpty ? "空文件夹" : "没有匹配的项目")
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(selection: $selection) {
-                    ForEach(filteredEntries) { entry in
-                        row(entry)
+                    ForEach(entries) { entry in
+                        row(entry, columns: columns)
+                            .listRowInsets(FileColumns.rowInsets)
                             .tag(entry.id)
                             .contentShape(Rectangle())
                             .contextMenu {
@@ -344,7 +334,7 @@ struct DevicePaneView: View {
                 .listStyle(.inset(alternatesRowBackgrounds: true))
                 .contextMenu(forSelectionType: UInt32.self) { _ in
                 } primaryAction: { ids in
-                    if let entry = filteredEntries.first(where: { ids.contains($0.id) }) { openEntry(entry) }
+                    if let entry = entries.first(where: { ids.contains($0.id) }) { openEntry(entry) }
                 }
             }
         }
@@ -360,29 +350,21 @@ struct DevicePaneView: View {
         }
     }
 
-    private func row(_ entry: MTPEntry) -> some View {
-        HStack(spacing: 12) {
-            DragHandleView(urls: [], deviceIds: dragIds(for: entry))
-                .frame(width: 12, height: 16)
-                .help("拖拽到本地栏下载")
-            Image(systemName: entry.iconName)
-                .foregroundStyle(entry.isFolder ? Color.folder : Color.accentColor)
-                .frame(width: 20)
-            Text(entry.name)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text(entry.sizeText)
-                .frame(width: 80, alignment: .trailing)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
-            Text(entry.dateText)
-                .frame(width: 130, alignment: .leading)
-                .lineLimit(1)
-                .foregroundStyle(.secondary)
+    private func row(_ entry: MTPEntry, columns: FileColumns) -> some View {
+        FileCells(columns: columns, value: { $0 == .modified ? entry.dateText : entry.sizeText }) {
+            HStack(spacing: 6) {
+                DragHandleView(urls: [], deviceIds: dragIds(for: entry))
+                    .frame(width: 12, height: 18)
+                    .help("拖拽到本地栏下载")
+                Image(systemName: entry.iconName)
+                    .foregroundStyle(entry.isFolder ? Color.folder : Color.accentColor)
+                    .frame(width: 18)
+                Text(entry.name).lineLimit(1).truncationMode(.middle)
+            }
         }
         .font(.system(size: 12))
-        .padding(.vertical, 2)
+        .frame(minHeight: 28)
+        .help(entry.name)
     }
 
     @ViewBuilder

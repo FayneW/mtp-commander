@@ -8,10 +8,14 @@ final class LocalStore: ObservableObject, Identifiable {
     @Published var preview: URL?
     @Published var scrollTo: String?
     @Published var viewMode = ViewMode.details
-    @Published var sort = SortOrder() { didSet { if oldValue != sort { requestRead() } } }
+    @Published var sort = SortOrder() { didSet { if oldValue != sort { requestRead(sorting: true) } } }
     @Published var query = FileQuery() {
         didSet {
-            if query != oldValue { requestRead(delay: query.isRecursive ? 0.4 : 0.12) }
+            if query != oldValue {
+                revealAfterRead = nil
+                if oldValue.isRecursive || query.isRecursive { cached = nil }
+                requestRead(delay: query.isRecursive ? 0.4 : 0.12)
+            }
         }
     }
     @Published var showHiddenFiles = false { didSet { refresh() } }
@@ -31,6 +35,7 @@ final class LocalStore: ObservableObject, Identifiable {
     private var read: Task<Void, Never>?
     private var cached: DirectoryListing?
     private var generation = 0
+    private var revealAfterRead: String?
     // When the split topology changes SwiftUI can insert the new view before
     // removing the old one. Keep the watch until its last consumer leaves.
     private var viewers = 0
@@ -78,7 +83,7 @@ final class LocalStore: ObservableObject, Identifiable {
         requestRead()
     }
 
-    private func requestRead(delay: TimeInterval = 0) {
+    private func requestRead(delay: TimeInterval = 0, sorting: Bool = false) {
         guard visible else { return }
         stopReading()
         let token = generation
@@ -86,7 +91,8 @@ final class LocalStore: ObservableObject, Identifiable {
         let filter = query
         let order = sort
         let hidden = showHiddenFiles
-        let previous = cached
+        // A sort on completed search results must not traverse the entire subtree again.
+        let previous = filter.isRecursive && !sorting ? nil : cached
         let needsWatcher = watch == nil
         readError = nil
         isLoading = true
@@ -100,9 +106,8 @@ final class LocalStore: ObservableObject, Identifiable {
                     self.cached = nil
                     if !self.query.isRecursive { self.refresh() }
                 } : nil
-                var data = try filter.isRecursive
-                    ? DirectoryReader.read(directory, hidden: hidden, query: filter) { Task.isCancelled }
-                    : previous ?? DirectoryReader.read(directory, hidden: hidden) { Task.isCancelled }
+                var data = try previous ?? DirectoryReader.read(directory, hidden: hidden,
+                                                              query: filter.isRecursive ? filter : FileQuery()) { Task.isCancelled }
                 try Task.checkCancellation()
                 // Keep a single sorted backing array. Filtering preserves the order.
                 if data.order != order {
@@ -121,9 +126,21 @@ final class LocalStore: ObservableObject, Identifiable {
                 await MainActor.run { [weak self] in
                     guard let self, self.generation == token else { return }
                     if let watcher { self.watch = watcher }
-                    self.cached = filter.isRecursive ? nil : listing
+                    self.cached = listing
                     self.entries = result
                     if !self.selection.isEmpty { self.selection.formIntersection(result.lazy.map(\.id)) }
+                    if let name = self.revealAfterRead {
+                        self.revealAfterRead = nil
+                        // Enumeration may canonicalize the parent (e.g. /var to /private/var).
+                        // Match within this folder and always select the listing's actual ID.
+                        if let item = result.first(where: { $0.name == name }) ??
+                            result.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+                            self.selection = [item.id]
+                            self.scrollTo = item.id
+                        }
+                    } else if sorting && self.selection.count == 1 {
+                        self.scrollTo = self.selection.first
+                    }
                     if let free = listing.freeSpace, let total = listing.totalSpace {
                         self.capacity = (free, total)
                     } else { self.capacity = nil }
@@ -136,6 +153,7 @@ final class LocalStore: ObservableObject, Identifiable {
                 await MainActor.run { [weak self] in
                     guard let self, self.generation == token else { return }
                     self.isLoading = false
+                    self.revealAfterRead = nil
                     self.readError = error.localizedDescription
                     self.entries = []
                     self.selection.removeAll()
@@ -145,10 +163,7 @@ final class LocalStore: ObservableObject, Identifiable {
     }
 
     func chooseSort(_ field: SortField) {
-        var next = sort
-        next.ascending = sort.field == field ? !sort.ascending : field == .name || field == .kind
-        next.field = field
-        sort = next
+        sort.choose(field)
     }
 
     func openEntry(_ entry: LocalEntry) {
@@ -211,11 +226,15 @@ final class LocalStore: ObservableObject, Identifiable {
             navigate(to: target)
             return true
         }
+        query = FileQuery()
         navigate(to: target.deletingLastPathComponent())
+        revealAfterRead = target.lastPathComponent
         return true
     }
 
     private func loadDirectory(_ url: URL) {
+        revealAfterRead = nil
+        scrollTo = nil
         watch = nil
         selection.removeAll()
         query = FileQuery()
@@ -233,7 +252,9 @@ final class LocalStore: ObservableObject, Identifiable {
     func goUp() {
         let parent = currentDirectory.deletingLastPathComponent()
         if parent.path != currentDirectory.path {
+            let child = currentDirectory.lastPathComponent
             navigate(to: parent)
+            revealAfterRead = child
         }
     }
 

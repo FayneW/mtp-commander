@@ -8,6 +8,7 @@ struct RemotePane: View {
     @State private var files: [RemoteItem] = []
     @State private var selection = Set<String>()
     @State private var filter = ""
+    @State private var order = SortOrder()
     @State private var error = ""
     @State private var loading = false
     @State private var revision = UUID()
@@ -72,26 +73,34 @@ struct RemotePane: View {
                 Text("使用已有的 rclone 配置，选择连接后才会请求远程目录。")
                     .font(.caption).foregroundStyle(.secondary).padding(10)
             } else {
-                List(results, selection: $selection) { item in
-                    HStack {
-                        Image(systemName: item.directory ? "folder.fill" : "doc").foregroundStyle(Color.folder)
-                        Text(item.name).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        if item.size >= 0 && !item.directory {
-                            Text(MTPStore.formatSize(UInt64(item.size))).font(.caption).foregroundStyle(.secondary)
+                let visible = results
+                FileTable(preferences: pane.columns, fields: [.name, .size], order: order,
+                          sort: { field in
+                    order.choose(field)
+                    files.sort(by: order.remotePrecedes)
+                }, sample: { _ in visible.prefix(400).map(\.columnSize) }) { columns in
+                    List(visible, selection: $selection) { item in
+                        FileCells(columns: columns, value: { _ in item.columnSize }) {
+                            HStack(spacing: 8) {
+                                Image(systemName: item.directory ? "folder.fill" : "doc").foregroundStyle(Color.folder)
+                                Text(item.name).lineLimit(1).truncationMode(.middle)
+                            }
                         }
-                    }.tag(item.id).padding(.vertical, 3)
+                        .frame(minHeight: 30).contentShape(Rectangle()).help(item.name)
+                        .listRowInsets(FileColumns.rowInsets).tag(item.id)
+                    }
+                    .listStyle(.inset)
+                    .contextMenu(forSelectionType: String.self) { ids in
+                        Button("下载到…") { selection = ids; if let path { chooseDownload(path) } }.disabled(ids.isEmpty)
+                    } primaryAction: { ids in
+                        guard let path, let item = visible.first(where: { ids.contains($0.id) }) else { return }
+                        if item.directory { navigate(try? path.child(item.name)) }
+                        else { selection = ids; chooseDownload(path) }
+                    }
+                    .overlay { if visible.isEmpty { Text(filter.isEmpty ? "空文件夹" : "无匹配结果").foregroundStyle(.secondary) } }
                 }
-                .contextMenu(forSelectionType: String.self) { ids in
-                    Button("下载到…") { selection = ids; if let path { chooseDownload(path) } }
-                } primaryAction: { ids in
-                    guard let path, let item = files.first(where: { ids.contains($0.id) }) else { return }
-                    if item.directory { navigate(try? path.child(item.name)) }
-                    else { selection = ids; chooseDownload(path) }
-                }
-                .overlay { if results.isEmpty { Text(filter.isEmpty ? "空文件夹" : "无匹配结果").foregroundStyle(.secondary) } }
                 Rule()
-                Text("\(results.count) 项 · 已选 \(selection.count) 项").foregroundStyle(.secondary).font(.caption).frame(height: 28)
+                Text("\(visible.count) 项 · 已选 \(selection.count) 项").foregroundStyle(.secondary).font(.caption).frame(height: 28)
             }
         }
         .task(id: revision) { await load() }
@@ -133,7 +142,7 @@ struct RemotePane: View {
             if let location {
                 let items = try await Task.detached(priority: .utility) { try client.list(location) }.value
                 try Task.checkCancellation()
-                files = items
+                files = order == SortOrder() ? items : items.sorted(by: order.remotePrecedes)
             } else {
                 let names = try await Task.detached(priority: .utility) { try client.connections() }.value
                 try Task.checkCancellation()
@@ -198,5 +207,20 @@ struct RemotePane: View {
                 try client.download(item, from: source, into: folder)
             }
         }
+    }
+}
+
+private extension RemoteItem {
+    var columnSize: String {
+        size >= 0 && !directory ? MTPStore.formatSize(UInt64(size)) : "—"
+    }
+}
+
+extension SortOrder {
+    func remotePrecedes(_ a: RemoteItem, _ b: RemoteItem) -> Bool {
+        if a.directory != b.directory { return a.directory }
+        let (x, y) = ascending ? (a, b) : (b, a)
+        if field == .size, !x.directory, x.size != y.size { return x.size < y.size }
+        return x.name.localizedStandardCompare(y.name) == .orderedAscending
     }
 }

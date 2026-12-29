@@ -4,6 +4,8 @@ import AppKit
 struct ContentView: View {
     @StateObject private var workspace = Workspace()
     @StateObject private var sizing = WindowSizing()
+    @AppStorage("sidebarWidth") private var sidebarWidth = 184.0
+    @State private var sidebarPreview: CGFloat?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,10 +14,22 @@ struct ContentView: View {
             HStack(spacing: 0) {
                 if workspace.showSidebar {
                     Sidebar(workspace: workspace, pane: workspace.current, mtp: workspace.mtp)
-                        .frame(width: 184)
+                        .frame(width: sidebarPreview ?? sidebarWidth)
                     Rule(vertical: true)
                 }
                 layoutContent
+            }
+            .overlay(alignment: .leading) {
+                if workspace.showSidebar {
+                    let original = sidebarWidth
+                    ResizeGrip(hint: "拖动调整侧边栏，双击恢复默认宽度", fullHeight: true) { delta, done in
+                        let width = min(246, max(154, original + delta.rounded()))
+                        if done { sidebarWidth = width; sidebarPreview = nil }
+                        else { sidebarPreview = width }
+                    } reset: { sidebarWidth = 184 }
+                    .frame(width: 8)
+                    .offset(x: (sidebarPreview ?? sidebarWidth) - 3.5)
+                }
             }
             Rule()
             ActionBar(workspace: workspace, pane: workspace.current, jobs: workspace.jobs, mtp: workspace.mtp, transfers: workspace.jobs.transfers)
@@ -169,8 +183,6 @@ private struct TopActions: View {
     @AppStorage("showTree") private var showTree = false
     @AppStorage("colorNames") private var colorNames = false
     @AppStorage("thumbnails") private var thumbnails = true
-    @AppStorage("dateColumn") private var dateColumn = true
-    @AppStorage("sizeColumn") private var sizeColumn = true
 
     var body: some View {
         HStack(spacing: 5) {
@@ -194,10 +206,8 @@ private struct TopActions: View {
                     Toggle("显示目录树", isOn: $showTree)
                     Toggle("按类型为文件名着色", isOn: $colorNames)
                     Toggle("图标视图显示缩略图", isOn: $thumbnails)
-                    Toggle("修改日期列", isOn: $dateColumn)
-                    Toggle("大小列", isOn: $sizeColumn)
                 }
-                Toggle("文件夹排在前面", isOn: $store.sort.foldersFirst)
+                LocalColumnMenu(store: store)
                 Toggle("显示隐藏文件", isOn: $store.showHiddenFiles)
                 Divider()
                 Button("对比文件夹…") { workspace.present(.compare) }.disabled(workspace.destinations.isEmpty)

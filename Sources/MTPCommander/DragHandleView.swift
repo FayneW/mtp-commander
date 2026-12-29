@@ -19,7 +19,7 @@ struct DragHandleView: NSViewRepresentable {
     }
 }
 
-final class DragHandleNSView: NSView, NSDraggingSource {
+final class DragHandleNSView: HandleCursorView, NSDraggingSource {
     var urls: [URL] = []
     var deviceIds: [UInt32]?
     private var startPoint: NSPoint?
@@ -29,13 +29,9 @@ final class DragHandleNSView: NSView, NSDraggingSource {
         return false
     }
 
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .openHand)
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        NSColor.tertiaryLabelColor.setStroke()
+        (hovered || pressed ? NSColor.brand : NSColor.tertiaryLabelColor).setStroke()
         let path = NSBezierPath()
         path.lineWidth = 1
         let width: CGFloat = 8
@@ -49,6 +45,7 @@ final class DragHandleNSView: NSView, NSDraggingSource {
     }
 
     override func mouseDown(with event: NSEvent) {
+        beginPress()
         startPoint = convert(event.locationInWindow, from: nil)
         dragStarted = false
     }
@@ -64,10 +61,12 @@ final class DragHandleNSView: NSView, NSDraggingSource {
             return
         }
         dragStarted = true
+        relinquishCursor() // The system drag session supplies the copy or forbidden cursor.
         beginDrag(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
+        endPress(at: event.locationInWindow)
         startPoint = nil
         dragStarted = false
     }
@@ -110,6 +109,7 @@ final class DragHandleNSView: NSView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        if let window, window.isKeyWindow { endPress(at: window.convertPoint(fromScreen: screenPoint)) }
         startPoint = nil
         dragStarted = false
     }

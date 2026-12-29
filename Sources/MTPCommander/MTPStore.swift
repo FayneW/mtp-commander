@@ -25,7 +25,12 @@ final class MTPStore: ObservableObject {
     private let workQueue = DispatchQueue(label: "com.mtpcommander.work")
     private var monitor: USBMonitor?
     private var pendingConnection: DispatchWorkItem?
-    private var listingCache: [UInt32: [MTPEntry]] = [:]
+    private struct ListingKey: Hashable {
+        let folder: UInt32
+        let field: SortField
+        let ascending: Bool
+    }
+    private var listingCache: [ListingKey: [MTPEntry]] = [:]
 
     func releaseCache() { listingCache.removeAll() }
 
@@ -90,17 +95,24 @@ final class MTPStore: ObservableObject {
         return [root] + chain
     }
 
-    func entries(folderId: UInt32) -> [MTPEntry] {
-        if let listing = listingCache[folderId] { return listing }
-        let subfolders = childFolders(of: folderId)
-        let currentFiles = files.filter { $0.parentId == folderId }
-        let sortedFolders = subfolders.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        let sortedFiles = currentFiles.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        let listing = sortedFolders.map(MTPEntry.folder) + sortedFiles.map(MTPEntry.file)
+    func entries(folderId: UInt32, order: SortOrder = SortOrder()) -> [MTPEntry] {
+        let key = ListingKey(folder: folderId, field: order.field, ascending: order.ascending)
+        if let listing = listingCache[key] { return listing }
+        let folders = childFolders(of: folderId).sorted {
+            let (x, y) = order.ascending ? ($0, $1) : ($1, $0)
+            return x.name.localizedStandardCompare(y.name) == .orderedAscending
+        }
+        let currentFiles = files.filter { $0.parentId == folderId }.sorted {
+            let (x, y) = order.ascending ? ($0, $1) : ($1, $0)
+            if order.field == .size, x.size != y.size { return x.size < y.size }
+            if order.field == .modified, x.modificationDate != y.modificationDate { return x.modificationDate < y.modificationDate }
+            return x.name.localizedStandardCompare(y.name) == .orderedAscending
+        }
+        let listing = folders.map(MTPEntry.folder) + currentFiles.map(MTPEntry.file)
         if listingCache.count >= 4 || listingCache.values.reduce(0, { $0 + $1.count }) + listing.count > 4096 {
             listingCache.removeAll(keepingCapacity: true)
         }
-        if listing.count <= 4096 { listingCache[folderId] = listing }
+        if listing.count <= 4096 { listingCache[key] = listing }
         return listing
     }
 

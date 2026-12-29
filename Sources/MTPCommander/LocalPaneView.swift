@@ -36,21 +36,12 @@ struct LocalPaneView: View {
                 }.buttonStyle(.plain).font(.caption).foregroundStyle(Color.brand)
                     .padding(.horizontal, 14).frame(height: 27).background(Color.brand.opacity(0.06))
             }
-            GeometryReader { geometry in
-                let wide = dateColumn && (geometry.size.width >= 445 || !sizeColumn)
-                VStack(spacing: 0) {
-                    if store.viewMode != .icons {
-                        columns(wide: wide)
-                        Rule()
-                    }
-                    ScrollViewReader { proxy in
-                        fileArea(wide: wide)
-                            .onChange(of: store.scrollTo) { _, id in
-                                guard let id else { return }
-                                proxy.scrollTo(id)
-                                store.scrollTo = nil
-                            }
-                    }
+            if store.viewMode == .icons {
+                fileArea(columns: nil)
+            } else {
+                FileTable(preferences: pane.columns, fields: fields, order: store.sort,
+                          sort: store.chooseSort, sample: columnSample, local: store) { columns in
+                    fileArea(columns: columns)
                 }
             }
             Rule()
@@ -68,6 +59,7 @@ struct LocalPaneView: View {
             if !ids.isEmpty && !active && !store.isLoading { workspace.select(pane) }
         }
         .onChange(of: active) { _, active in if !active { store.editPath = false } }
+        .onChange(of: folder) { _, _ in anchor = nil }
     }
 
     private var tabs: some View {
@@ -83,6 +75,7 @@ struct LocalPaneView: View {
                 }
                 .scrollIndicators(.hidden)
                 .onAppear { scroll.scrollTo(pane.selectedID) }
+                .onChange(of: pane.selectedID) { _, id in scroll.scrollTo(id) }
             }
             ToolButton(icon: "plus", title: "新建标签页  ⌘T", size: 24) {
                 workspace.select(pane)
@@ -98,8 +91,9 @@ struct LocalPaneView: View {
                 ForEach(pane.tabs) { tab in
                     Button(tab.currentDirectory.path) { workspace.select(pane); pane.selectedID = tab.id }
                 }
-            } label: { Image(systemName: "chevron.down").font(.caption) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(.trailing, 7)
+            } label: {
+                Image(systemName: "chevron.down").font(.caption).frame(width: 24, height: 26).contentShape(Rectangle())
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("标签页与设备")
         }
         .padding(.horizontal, 7).frame(height: 39)
         .background(Color.rail)
@@ -151,17 +145,24 @@ struct LocalPaneView: View {
             ForEach(start..<components.count, id: \.self) { i in
                 let last = i == components.count - 1
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .medium)).foregroundStyle(.tertiary)
-                Button(ancestor(i).folderLabel) {
+                Button {
                     if last { store.editPath = true }
                     else { store.navigate(to: ancestor(i)) }
+                } label: {
+                    Text(ancestor(i).folderLabel).frame(height: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(last ? Color.primary : .secondaryInk)
                 .fontWeight(last ? .medium : .regular)
                 .layoutPriority(last ? 1 : 0)
             }
-            if folder.path == "/" { Text(folder.folderLabel).lineLimit(1) }
-            Spacer(minLength: 0).contentShape(Rectangle()).onTapGesture { store.editPath = true }
+            if folder.path == "/" {
+                Button { store.editPath = true } label: {
+                    Text(folder.folderLabel).lineLimit(1).frame(height: 32).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                .onTapGesture { store.editPath = true }
         }
         .font(.system(size: 12)).frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 9).help("\(folder.path)   ⌘L 编辑路径")
@@ -171,32 +172,34 @@ struct LocalPaneView: View {
         URL(fileURLWithPath: NSString.path(withComponents: Array(folder.pathComponents.prefix(i + 1))), isDirectory: true)
     }
 
-    private func columns(wide: Bool) -> some View {
-        HStack(spacing: 12) {
-            column(.name).frame(maxWidth: .infinity, alignment: .leading)
-            if store.viewMode == .details {
-                if wide { column(.modified).frame(width: 115, alignment: .leading) }
-                if sizeColumn { column(.size).frame(width: 71, alignment: .trailing) }
-            } else {
-                column(.kind).frame(width: 74, alignment: .trailing)
-            }
-        }.font(.system(size: 11, weight: .medium)).foregroundStyle(Color.secondaryInk)
-            .padding(.leading, 25).padding(.trailing, 42).frame(height: 27).background(Color.chrome)
+    private var fields: [SortField] {
+        if store.viewMode == .compact { return [.name, .kind] }
+        var result: [SortField] = [.name]
+        if dateColumn { result.append(.modified) }
+        if sizeColumn { result.append(.size) }
+        return result
     }
 
-    private func column(_ field: SortField) -> some View {
-        Button { store.chooseSort(field) } label: {
-            HStack(spacing: 5) {
-                Text(field.rawValue)
-                if store.sort.field == field {
-                    Image(systemName: store.sort.ascending ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.brand)
+    private func columnSample(_ field: SortField) -> [String] {
+        if field == .modified { return ["2000-12-31 23:59"] }
+        return store.entries.prefix(400).map { $0.columnText(field) }
+    }
+
+    private func fileArea(columns: FileColumns?) -> some View {
+        ScrollViewReader { proxy in
+            fileContent(columns: columns)
+                .onChange(of: store.scrollTo) { _, id in
+                    guard let id else { return }
+                    proxy.scrollTo(id)
+                    store.scrollTo = nil
                 }
-            }
-        }.buttonStyle(.plain)
+                .onChange(of: store.viewMode, initial: true) { _, _ in
+                    if store.selection.count == 1, let id = store.selection.first { proxy.scrollTo(id) }
+                }
+        }
     }
 
-    private func fileArea(wide: Bool) -> some View {
+    private func fileContent(columns: FileColumns?) -> some View {
         Group {
             if store.entries.isEmpty {
                 VStack(spacing: 10) {
@@ -210,14 +213,12 @@ struct LocalPaneView: View {
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                     .contextMenu { context([]) }
-            } else if store.viewMode == .icons {
-                iconGrid
-            } else {
+            } else if let columns {
                 List(selection: $store.selection) {
                     ForEach(store.entries) { item in
-                        fileRow(item, wide: wide)
+                        fileRow(item, columns: columns)
                             .tag(item.id)
-                            .listRowInsets(EdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10))
+                            .listRowInsets(FileColumns.rowInsets)
                             .listRowSeparator(.hidden)
                             .itemProvider { NSItemProvider(object: item.url as NSURL) }
                     }
@@ -232,6 +233,8 @@ struct LocalPaneView: View {
                     if let item = store.entries.first(where: { ids.contains($0.id) }) { store.openEntry(item) }
                 }
                 .id(folder.path)
+            } else {
+                iconGrid
             }
         }
         .onDrop(of: [.localItems, .fileURL, .deviceItems], isTargeted: $targeted, perform: handleDrop)
@@ -240,8 +243,8 @@ struct LocalPaneView: View {
         }
     }
 
-    private func fileRow(_ item: LocalEntry, wide: Bool) -> some View {
-        HStack(spacing: 12) {
+    private func fileRow(_ item: LocalEntry, columns: FileColumns) -> some View {
+        FileCells(columns: columns, value: item.columnText) {
             HStack(spacing: 8) {
                 FileIcon(item: item, size: store.viewMode == .compact ? 15 : 19)
                 VStack(alignment: .leading, spacing: 1) {
@@ -253,19 +256,6 @@ struct LocalPaneView: View {
                     }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
-            if store.viewMode == .details {
-                if wide {
-                    Text(item.dateText).font(.system(size: 11)).foregroundStyle(.secondary)
-                        .frame(width: 115, alignment: .leading)
-                }
-                if sizeColumn {
-                    Text(item.sizeText).font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
-                        .frame(width: 71, alignment: .trailing).lineLimit(1)
-                }
-            } else {
-                Text(item.typeText).font(.caption).foregroundStyle(.secondary)
-                    .frame(width: 74, alignment: .trailing).lineLimit(1)
-            }
         }
         .font(.system(size: store.viewMode == .compact ? 12 : 13))
         .frame(minHeight: store.viewMode == .compact ? 21 : 30)
@@ -304,6 +294,7 @@ struct LocalPaneView: View {
                 let start = store.entries.firstIndex(where: { $0.id == anchor }),
                 let end = store.entries.firstIndex(where: { $0.id == item.id }) {
             store.selection = Set(store.entries[min(start, end)...max(start, end)].map(\.id))
+            return
         } else { store.selection = [item.id] }
         anchor = item.id
     }
@@ -369,11 +360,13 @@ struct LocalPaneView: View {
             Spacer()
             if store.showHiddenFiles { Image(systemName: "eye") }
             if active { Circle().fill(Color.brand).frame(width: 5, height: 5).help("当前栏") }
-            ForEach(ViewMode.allCases, id: \.self) { mode in
-                Button { store.viewMode = mode; workspace.select(pane) } label: {
-                    Image(systemName: mode.icon).foregroundStyle(store.viewMode == mode ? Color.brand : .secondaryInk)
-                        .frame(width: 17, height: 20)
-                }.buttonStyle(.plain).help(mode.rawValue)
+            HStack(spacing: 0) {
+                ForEach(ViewMode.allCases, id: \.self) { mode in
+                    ToolButton(icon: mode.icon, title: mode.rawValue, selected: store.viewMode == mode, size: 25) {
+                        store.viewMode = mode
+                        workspace.select(pane)
+                    }
+                }
             }
         }
         .lineLimit(1).font(.system(size: 11)).foregroundStyle(Color.secondaryInk)
@@ -420,7 +413,8 @@ private struct FolderTab: View {
             if pane.tabs.count > 1 {
                 Button { focus(); pane.closeTab(tab) } label: {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
-                }.buttonStyle(.plain)
+                        .frame(width: 20, height: 23).contentShape(Rectangle())
+                }.buttonStyle(.plain).help("关闭标签页")
             }
         }
         .font(.system(size: 12, weight: selected ? .semibold : .regular))
@@ -428,8 +422,19 @@ private struct FolderTab: View {
         .foregroundStyle(selected && active ? Color.brand : .primary)
         .background(selected ? (active ? Color.brand.opacity(0.12) : Color.paper) : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle())
-        .onTapGesture { focus(); pane.selectedID = tab.id }
+        .onTapGesture { if pane.tabs.contains(where: { $0 === tab }) { focus(); pane.selectedID = tab.id } }
         .help(tab.currentDirectory.path)
+    }
+}
+
+private extension LocalEntry {
+    func columnText(_ field: SortField) -> String {
+        switch field {
+        case .name: return name
+        case .size: return sizeText
+        case .modified: return dateText
+        case .kind: return typeText
+        }
     }
 }
 

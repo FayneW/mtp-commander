@@ -22,6 +22,11 @@ struct SortOrder: Codable, Equatable {
     var ascending = true
     var foldersFirst = true
 
+    mutating func choose(_ next: SortField) {
+        ascending = field == next ? !ascending : next == .name || next == .kind
+        field = next
+    }
+
     func precedes(_ a: LocalEntry, _ b: LocalEntry) -> Bool {
         if foldersFirst && a.isDirectory != b.isDirectory { return a.isDirectory }
         let (x, y) = ascending ? (a, b) : (b, a)
