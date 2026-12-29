@@ -4,7 +4,7 @@ import ImageCaptureCore
 struct IOSPanel: View {
     let workspace: Workspace
     @StateObject private var media = IOSMedia()
-    @State private var documents = 0
+    @AppStorage("ios.section") private var documents = 0
     @State private var selection = Set<ObjectIdentifier>()
     @State private var query = ""
     @State private var documentBusy = false

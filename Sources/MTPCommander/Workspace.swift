@@ -7,19 +7,23 @@ struct SavedWorkspace: Identifiable, Codable {
         let sort: SortOrder
         let mode: ViewMode
         let hidden: Bool
+        let search: FileQuery?
 
-        init(_ store: LocalStore) {
-            path = store.currentDirectory.path
+        init(_ store: LocalStore, includePath: Bool) {
+            path = includePath ? store.currentDirectory.path : ""
             sort = store.sort
             mode = store.viewMode
             hidden = store.showHiddenFiles
+            search = store.query.options
         }
 
-        func restore() -> LocalStore {
-            let tab = LocalStore(directory: URL(fileURLWithPath: path, isDirectory: true))
+        func restore(fallback: URL) -> LocalStore {
+            let url = path.hasPrefix("/") ? URL(fileURLWithPath: path, isDirectory: true) : fallback
+            let tab = LocalStore(directory: url)
             tab.sort = sort
             tab.viewMode = mode
             tab.showHiddenFiles = hidden
+            tab.query = search ?? FileQuery()
             return tab
         }
     }
@@ -29,20 +33,33 @@ struct SavedWorkspace: Identifiable, Codable {
         let selected: Int
         let device: Bool
         let widths: ColumnWidths?
+        // Optional fields keep workspaces saved by earlier versions readable.
+        let remote: Bool?
+        let deviceOrder: SortOrder?
+        let remoteOrder: SortOrder?
 
-        init(_ pane: PaneState) {
-            tabs = pane.tabs.map(Tab.init)
-            selected = pane.tabs.firstIndex { $0.id == pane.selectedID } ?? 0
-            device = pane.kind == .device
-            widths = pane.columns.widths
+        init(_ pane: PaneState, rememberTabs: Bool = true, includeWidths: Bool = true) {
+            let stores = rememberTabs ? pane.tabs : [pane.localStore]
+            tabs = stores.map { Tab($0, includePath: rememberTabs) }
+            selected = stores.firstIndex { $0.id == pane.selectedID } ?? 0
+            device = rememberTabs && pane.kind == .device
+            remote = rememberTabs && pane.kind == .remote
+            widths = includeWidths ? pane.columns.widths : nil
+            deviceOrder = pane.deviceOrder
+            remoteOrder = pane.remoteOrder
         }
 
-        func restore(slot: Int, defaults: UserDefaults) -> PaneState {
-            let pane = PaneState(directory: FileManager.default.homeDirectoryForCurrentUser, slot: slot, defaults: defaults)
+        func restore(slot: Int, defaults: UserDefaults, fallback: URL) -> PaneState {
+            let pane = PaneState(directory: fallback, slot: slot, defaults: defaults)
             if let widths { pane.columns.widths = widths }
-            if !tabs.isEmpty { pane.tabs = tabs.map { $0.restore() } }
-            if pane.tabs.indices.contains(selected) { pane.selectedID = pane.tabs[selected].id }
-            pane.kind = device ? .device : .local
+            if !tabs.isEmpty {
+                pane.tabs = tabs.map { $0.restore(fallback: fallback) }
+                pane.selectedID = pane.tabs[tabs.indices.contains(selected) ? selected : 0].id
+            }
+            pane.deviceOrder = deviceOrder ?? SortOrder()
+            pane.remoteOrder = remoteOrder ?? SortOrder()
+            // Reopen the source picker, never a live remote or a device-specific folder ID.
+            pane.kind = device ? .device : (remote == true ? .remote : .local)
             return pane
         }
     }
@@ -71,7 +88,9 @@ struct FileDialog: Identifiable {
 
 final class Workspace: ObservableObject {
     @Published private(set) var panes: [PaneState]
-    @Published var active = 0
+    @Published var active = 0 {
+        didSet { if active != oldValue { defaults.set(active, forKey: "activePane") } }
+    }
     @Published var layout = PaneLayout.two {
         didSet {
             if active >= layout.rawValue { active = 0 }
@@ -86,26 +105,52 @@ final class Workspace: ObservableObject {
     }
     @Published var tool: WorkTool?
     @Published var dialog: FileDialog?
-    @Published var showSidebar = true
+    @Published var showSidebar: Bool {
+        didSet { defaults.set(showSidebar, forKey: "showSidebar") }
+    }
+    @Published var rememberTabs: Bool {
+        didSet {
+            guard rememberTabs != oldValue else { return }
+            defaults.set(rememberTabs, forKey: "rememberTabs")
+            persistPanes()
+            persistBranches()
+        }
+    }
+    private(set) var expandedBranches: Set<String>
     @Published var searchRequest = 0
     @Published var mounted: [URL] = []
     @Published var showQueue = false
     let jobs = FileJobs()
-    let mtp = MTPStore()
+    let mtp: MTPStore
     weak var mediaSession: IOSMedia?
     private let defaults: UserDefaults
     private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
 
+    private static let locations = [
+        FileManager.default.homeDirectoryForCurrentUser, URL(fileURLWithPath: "/Applications", isDirectory: true),
+        URL(fileURLWithPath: "/", isDirectory: true), URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true)
+    ]
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        panes = [home, URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/"),
-                 URL(fileURLWithPath: "/System/Applications/Utilities")].enumerated().map {
-            PaneState(directory: $0.element, slot: $0.offset, defaults: defaults)
+        mtp = MTPStore(defaults: defaults)
+        showSidebar = defaults.object(forKey: "showSidebar") as? Bool ?? true
+        let remember = defaults.object(forKey: "rememberTabs") as? Bool ?? true
+        rememberTabs = remember
+        expandedBranches = remember ? Set(defaults.stringArray(forKey: "tree.expanded") ?? []) : []
+        panes = Self.locations.enumerated().map { slot, fallback in
+            guard let data = defaults.data(forKey: "session.pane.\(slot)"),
+                  let saved = try? JSONDecoder().decode(SavedWorkspace.Pane.self, from: data) else {
+                return PaneState(directory: fallback, slot: slot, defaults: defaults)
+            }
+            return saved.restore(slot: slot, defaults: defaults, fallback: fallback)
         }
         favorites = defaults.stringArray(forKey: "favorites") ?? []
         saved = (try? JSONDecoder().decode([SavedWorkspace].self, from: defaults.data(forKey: "workspaces") ?? Data())) ?? []
         layout = PaneLayout(rawValue: defaults.integer(forKey: "layout")) ?? .two
+        let index = defaults.integer(forKey: "activePane")
+        active = (0..<layout.rawValue).contains(index) ? index : 0
+        observePanes()
         pressure.setEventHandler { [weak self] in
             guard let self else { return }
             for pane in self.panes { pane.tabs.forEach { $0.releaseCache() } }
@@ -151,19 +196,51 @@ final class Workspace: ObservableObject {
         local.navigate(to: url)
     }
 
+    func setExpanded(_ expanded: Bool, at directory: URL) {
+        if expanded { expandedBranches.insert(directory.path) }
+        else { expandedBranches.remove(directory.path) }
+        persistBranches()
+    }
+
+    private func persistBranches() {
+        if rememberTabs { defaults.set(Array(expandedBranches), forKey: "tree.expanded") }
+        else { defaults.removeObject(forKey: "tree.expanded") }
+    }
+
     func toggleFavorite(_ url: URL) {
         if favorites.contains(url.path) { favorites.removeAll { $0 == url.path } }
         else { favorites.append(url.path) }
     }
 
+    // Persist only durable changes in the affected pane, never row selection, directory
+    // listings, progress or search text. Widths already have independent keys.
+    private func observePanes() {
+        for (slot, pane) in panes.enumerated() {
+            pane.sessionChanged = { [weak self, weak pane] in
+                guard let self, let pane, self.panes[slot] === pane else { return }
+                let snapshot = SavedWorkspace.Pane(pane, rememberTabs: self.rememberTabs, includeWidths: false)
+                guard let data = try? JSONEncoder().encode(snapshot) else { return }
+                self.defaults.set(data, forKey: "session.pane.\(slot)")
+            }
+        }
+    }
+
+    private func persistPanes() {
+        for pane in panes { pane.sessionChanged?() }
+    }
+
     func save(_ name: String) {
         saved.append(SavedWorkspace(id: UUID(), name: name, layout: layout, active: active,
-                                    panes: panes.map(SavedWorkspace.Pane.init)))
+                                    panes: panes.map { SavedWorkspace.Pane($0) }))
     }
 
     func restore(_ saved: SavedWorkspace) {
         guard saved.panes.count == 4 else { return }
-        panes = saved.panes.enumerated().map { $0.element.restore(slot: $0.offset, defaults: defaults) }
+        panes = saved.panes.enumerated().map { slot, record in
+            record.restore(slot: slot, defaults: defaults, fallback: Self.locations[slot])
+        }
+        observePanes()
+        persistPanes()
         layout = saved.layout
         active = (0..<layout.rawValue).contains(saved.active) ? saved.active : 0
     }

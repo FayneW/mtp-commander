@@ -2,23 +2,41 @@ import AppKit
 
 final class LocalStore: ObservableObject, Identifiable {
     let id = UUID()
-    @Published private(set) var currentDirectory: URL
+    var preferencesChanged: (() -> Void)?
+    @Published private(set) var currentDirectory: URL {
+        didSet { if currentDirectory != oldValue { preferencesChanged?() } }
+    }
     @Published private(set) var entries: [LocalEntry] = []
     @Published var selection = Set<String>()
     @Published var preview: URL?
     @Published var scrollTo: String?
-    @Published var viewMode = ViewMode.details
-    @Published var sort = SortOrder() { didSet { if oldValue != sort { requestRead(sorting: true) } } }
+    @Published var viewMode = ViewMode.details {
+        didSet { if viewMode != oldValue { preferencesChanged?() } }
+    }
+    @Published var sort = SortOrder() {
+        didSet {
+            guard oldValue != sort else { return }
+            preferencesChanged?()
+            requestRead(sorting: true)
+        }
+    }
     @Published var query = FileQuery() {
         didSet {
-            if query != oldValue {
+            if query.options != oldValue.options { preferencesChanged?() }
+            if query != oldValue && (!query.text.isEmpty || !oldValue.text.isEmpty) {
                 revealAfterRead = nil
                 if oldValue.isRecursive || query.isRecursive { cached = nil }
                 requestRead(delay: query.isRecursive ? 0.4 : 0.12)
             }
         }
     }
-    @Published var showHiddenFiles = false { didSet { refresh() } }
+    @Published var showHiddenFiles = true {
+        didSet {
+            guard showHiddenFiles != oldValue else { return }
+            preferencesChanged?()
+            refresh()
+        }
+    }
     @Published private(set) var isLoading = false
     @Published var alertMessage: AlertMessage?
     @Published private(set) var readError: String?
@@ -226,7 +244,7 @@ final class LocalStore: ObservableObject, Identifiable {
             navigate(to: target)
             return true
         }
-        query = FileQuery()
+        query.text = ""
         navigate(to: target.deletingLastPathComponent())
         revealAfterRead = target.lastPathComponent
         return true
@@ -237,7 +255,7 @@ final class LocalStore: ObservableObject, Identifiable {
         scrollTo = nil
         watch = nil
         selection.removeAll()
-        query = FileQuery()
+        query.text = ""
         currentDirectory = url
         capacity = nil
         entries = []

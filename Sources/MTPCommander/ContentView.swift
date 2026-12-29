@@ -2,7 +2,9 @@ import SwiftUI
 import AppKit
 
 struct ContentView: View {
-    @StateObject private var workspace = Workspace()
+    @ObservedObject var workspace: Workspace
+    let delegate: CommanderDelegate
+    @Environment(\.openWindow) private var openWindow
     @StateObject private var sizing = WindowSizing()
     @AppStorage("sidebarWidth") private var sidebarWidth = 184.0
     @State private var sidebarPreview: CGFloat?
@@ -54,6 +56,7 @@ struct ContentView: View {
                 .tint(.brand)
         }
         .onAppear {
+            delegate.openMainWindow = { [openWindow] in openWindow(id: "commander") }
             workspace.refreshVolumes()
             workspace.mtp.startMonitoring()
         }
@@ -71,16 +74,17 @@ struct ContentView: View {
         switch workspace.layout {
         case .one: pane(0)
         case .two:
-            HSplitView { pane(0); pane(1) }
+            HSplitView { pane(0).background(SplitPosition("two.columns")); pane(1) }
         case .three:
             HSplitView {
-                pane(0)
-                VSplitView { pane(1); pane(2) }
+                pane(0).background(SplitPosition("three.columns"))
+                VSplitView { pane(1).background(SplitPosition("three.rows")); pane(2) }
             }
         case .four:
             VSplitView {
-                HSplitView { pane(0); pane(1) }
-                HSplitView { pane(2); pane(3) }
+                HSplitView { pane(0).background(SplitPosition("four.top")); pane(1) }
+                    .background(SplitPosition("four.rows"))
+                HSplitView { pane(2).background(SplitPosition("four.bottom")); pane(3) }
             }
         }
     }

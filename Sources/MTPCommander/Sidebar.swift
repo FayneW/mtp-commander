@@ -1,19 +1,17 @@
 import SwiftUI
 
 private struct Place: Identifiable {
-    let title: String
+    var title: String { url.folderLabel }
     let icon: String
     let url: URL
     var id: String { url.path }
 
-    init(_ title: String, _ icon: String, _ directory: FileManager.SearchPathDirectory) {
-        self.title = title
+    init(_ icon: String, _ directory: FileManager.SearchPathDirectory) {
         self.icon = icon
         self.url = FileManager.default.urls(for: directory, in: .userDomainMask).first ?? FileManager.default.homeDirectoryForCurrentUser
     }
 
-    init(_ title: String, _ icon: String, url: URL) {
-        self.title = title
+    init(_ icon: String, url: URL) {
         self.icon = icon
         self.url = url
     }
@@ -26,14 +24,14 @@ struct Sidebar: View {
     @AppStorage("showTree") private var showTree = false
 
     private static let places: [Place] = [
-        Place("个人文件夹", "house", url: FileManager.default.homeDirectoryForCurrentUser),
-        Place("桌面", "menubar.dock.rectangle", .desktopDirectory),
-        Place("下载", "arrow.down.circle", .downloadsDirectory),
-        Place("文稿", "doc.text", .documentDirectory),
-        Place("图片", "photo", .picturesDirectory),
-        Place("音乐", "music.note", .musicDirectory),
-        Place("影片", "film", .moviesDirectory),
-        Place("应用程序", "square.grid.2x2", url: URL(fileURLWithPath: "/Applications"))
+        Place("house", url: FileManager.default.homeDirectoryForCurrentUser),
+        Place("menubar.dock.rectangle", .desktopDirectory),
+        Place("arrow.down.circle", .downloadsDirectory),
+        Place("doc.text", .documentDirectory),
+        Place("photo", .picturesDirectory),
+        Place("music.note", .musicDirectory),
+        Place("film", .moviesDirectory),
+        Place("square.grid.2x2", url: URL(fileURLWithPath: "/Applications"))
     ]
 
     var body: some View {
@@ -46,19 +44,17 @@ struct Sidebar: View {
                         heading("收藏夹")
                         ForEach(workspace.favorites, id: \.self) { path in
                             let url = URL(fileURLWithPath: path, isDirectory: true)
-                            link(Place(url.folderLabel, "star", url: url), favorite: true)
+                            link(Place("star", url: url), favorite: true)
                         }
                     }
                     if showTree {
                         heading("目录树")
-                        DirectoryTree(workspace: workspace, directory: URL(fileURLWithPath: "/")).padding(.horizontal, 6)
-                        DirectoryTree(workspace: workspace, directory: FileManager.default.homeDirectoryForCurrentUser)
-                            .padding(.horizontal, 6)
+                        TreeRoots(workspace: workspace, store: pane.localStore).padding(.horizontal, 6)
                     }
                     heading("存储与设备")
-                    link(Place("Macintosh HD", "internaldrive", url: URL(fileURLWithPath: "/")))
+                    link(Place("internaldrive", url: URL(fileURLWithPath: "/")))
                     ForEach(workspace.mounted, id: \.path) { url in
-                        link(Place(url.lastPathComponent, "externaldrive", url: url))
+                        link(Place("externaldrive", url: url))
                     }
                     if let info = mtp.deviceInfo {
                         SideButton(icon: "cable.connector", title: info.friendlyName, selected: pane.kind == .device) {

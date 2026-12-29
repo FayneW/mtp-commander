@@ -2,27 +2,54 @@ import SwiftUI
 
 @main
 struct MTPCommanderApp: App {
+    @NSApplicationDelegateAdaptor(CommanderDelegate.self) private var delegate
+    // The workspace owns jobs and device connections even when the window is closed.
+    @StateObject private var workspace = Workspace()
+
     var body: some Scene {
-        Window("MTP Commander", id: "commander") { ContentView() }
-            .windowStyle(.hiddenTitleBar)
-            .defaultSize(width: 1220, height: 742)
-            .commands { FileCommands() }
+        Window("MTP Commander", id: "commander") {
+            ContentView(workspace: workspace, delegate: delegate)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1220, height: 742)
+        .commands { FileCommands() }
+    }
+}
+
+@MainActor
+final class CommanderDelegate: NSObject, NSApplicationDelegate {
+    var openMainWindow: (() -> Void)?
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        guard !hasVisibleWindows, let openMainWindow else { return true }
+        openMainWindow()
+        return false
     }
 }
 
 struct FileCommands: Commands {
     @FocusedObject private var workspace: Workspace?
     @FocusedObject private var sizing: WindowSizing?
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("新建标签页") { workspace?.current.addTab() }.keyboardShortcut("t")
+            Button("打开主窗口") { openWindow(id: "commander") }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+            Button("新建标签页") {
+                if let workspace { workspace.current.addTab() }
+                else { openWindow(id: "commander") }
+            }.keyboardShortcut("t")
             Button("新建文件…") { workspace?.present(.newFile) }.keyboardShortcut("n")
                 .disabled(workspace?.current.kind != .local)
             Button("新建文件夹…") { workspace?.present(.newFolder) }.keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(workspace?.current.kind != .local)
             Button("保存工作区…") { workspace?.present(.save) }.keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(workspace == nil)
             Button("连接服务器…") { workspace?.present(.server) }.keyboardShortcut("k")
+                .disabled(workspace == nil)
         }
         CommandMenu("工具") {
             ForEach(WorkTool.allCases) { tool in
@@ -34,6 +61,7 @@ struct FileCommands: Commands {
             ForEach(PaneLayout.allCases) { layout in
                 Button(layout.title) { workspace?.layout = layout }
                     .keyboardShortcut(KeyEquivalent(Character(String(layout.rawValue))))
+                    .disabled(workspace == nil)
             }
             Divider()
             Button(sizing?.maximized == true ? "还原窗口" : "最大化窗口") { sizing?.toggle() }
@@ -41,8 +69,13 @@ struct FileCommands: Commands {
                 .disabled(sizing == nil || sizing?.fullScreen == true || workspace?.dialog != nil || workspace?.tool != nil)
             Button("显示或隐藏侧边栏") { workspace?.showSidebar.toggle() }
                 .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(workspace == nil)
+            Toggle("启动时恢复标签页", isOn: Binding(get: { workspace?.rememberTabs ?? true },
+                                               set: { workspace?.rememberTabs = $0 }))
+                .disabled(workspace == nil)
             Button("切换隐藏文件") { workspace?.local.showHiddenFiles.toggle() }
                 .keyboardShortcut(".", modifiers: [.command, .shift])
+                .disabled(workspace?.current.kind != .local)
         }
     }
 }

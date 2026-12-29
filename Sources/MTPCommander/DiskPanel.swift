@@ -7,8 +7,9 @@ struct DiskPanel: View {
     let workspace: Workspace
     @Environment(\.dismiss) private var dismiss
     @State private var root: URL?
-    @State private var hidden = false
-    @State private var findDuplicates = false
+    @AppStorage("disk.hidden") private var hidden = false
+    @AppStorage("disk.findDuplicates") private var findDuplicates = false
+    @AppStorage("disk.category") private var lastCategory = Category.tree
     @State private var category = Category.tree
     @State private var path = ""
     @State private var result: DiskUsage?
@@ -51,9 +52,15 @@ struct DiskPanel: View {
             Text("清理只处理勾选的普通文件。应用包内部、硬链接和保留的重复原件不可选。腾出空间还需手动清空废纸篓。")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .onAppear { root = workspace.local.currentDirectory }
+        .onAppear {
+            category = lastCategory
+            root = workspace.local.currentDirectory
+        }
         .onChange(of: root) { clear() }.onChange(of: hidden) { clear() }.onChange(of: findDuplicates) { clear() }
-        .onChange(of: category) { path = "" }
+        .onChange(of: category) { _, value in
+            if value != .selected { lastCategory = value }
+            path = ""
+        }
         .onDisappear { stop() }
         .alert("将 \(selection.count) 项移到废纸篓？", isPresented: $confirm) {
             Button("取消", role: .cancel) {}
@@ -166,7 +173,13 @@ struct DiskPanel: View {
             }
         }
     }
-    private func clear() { category = .tree; path = ""; count = 0; selection = []; result = nil }
+    private func clear() {
+        if category == .selected { category = lastCategory }
+        path = ""
+        count = 0
+        selection = []
+        result = nil
+    }
     private func stop() {
         if scanning != nil { message = "分析已停止。" }
         scanning?.cancel()

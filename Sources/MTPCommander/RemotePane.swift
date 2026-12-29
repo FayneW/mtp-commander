@@ -8,7 +8,6 @@ struct RemotePane: View {
     @State private var files: [RemoteItem] = []
     @State private var selection = Set<String>()
     @State private var filter = ""
-    @State private var order = SortOrder()
     @State private var error = ""
     @State private var loading = false
     @State private var revision = UUID()
@@ -74,10 +73,10 @@ struct RemotePane: View {
                     .font(.caption).foregroundStyle(.secondary).padding(10)
             } else {
                 let visible = results
-                FileTable(preferences: pane.columns, fields: [.name, .size], order: order,
+                FileTable(preferences: pane.columns, fields: [.name, .size], order: pane.remoteOrder,
                           sort: { field in
-                    order.choose(field)
-                    files.sort(by: order.remotePrecedes)
+                    pane.remoteOrder.choose(field)
+                    files.sort(by: pane.remoteOrder.remotePrecedes)
                 }, sample: { _ in visible.prefix(400).map(\.columnSize) }) { columns in
                     List(visible, selection: $selection) { item in
                         FileCells(columns: columns, value: { _ in item.columnSize }) {
@@ -142,7 +141,7 @@ struct RemotePane: View {
             if let location {
                 let items = try await Task.detached(priority: .utility) { try client.list(location) }.value
                 try Task.checkCancellation()
-                files = order == SortOrder() ? items : items.sorted(by: order.remotePrecedes)
+                files = pane.remoteOrder == SortOrder() ? items : items.sorted(by: pane.remoteOrder.remotePrecedes)
             } else {
                 let names = try await Task.detached(priority: .utility) { try client.connections() }.value
                 try Task.checkCancellation()

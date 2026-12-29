@@ -3,7 +3,7 @@ import SwiftUI
 struct VaultPanel: View {
     @ObservedObject var workspace: Workspace
     @ObservedObject var jobs: FileJobs
-    @StateObject private var pane = PaneState(directory: FileManager.default.homeDirectoryForCurrentUser)
+    @StateObject private var pane = PaneState.vaultBrowser()
     @AppStorage("vaultProfiles") private var saved = Data()
     @State private var connections: [RemotePath] = []
     @State private var selection: VaultProfile?
@@ -14,7 +14,7 @@ struct VaultPanel: View {
     @State private var again = ""
     @State private var salt = ""
     @State private var saltAgain = ""
-    @State private var create = true
+    @AppStorage("vault.create") private var create = true
     @State private var client: Rclone?
     @State private var error = ""
     @State private var busy = false

@@ -31,7 +31,6 @@ struct DevicePaneView: View {
     let downloadDirectory: () -> URL
     @State private var selection: Set<UInt32> = []
     @State private var filterText = ""
-    @State private var order = SortOrder()
     @State private var sheet: DeviceSheet?
     @State private var sheetText = ""
     @State private var destinationFolderId: UInt32? = 0
@@ -42,7 +41,7 @@ struct DevicePaneView: View {
     @FocusState private var pathFieldFocused: Bool
 
     private var filteredEntries: [MTPEntry] {
-        let entries = store.entries(folderId: pane.deviceFolderId, order: order)
+        let entries = store.entries(folderId: pane.deviceFolderId, order: pane.deviceOrder)
         let query = filterText.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty {
             return entries
@@ -63,8 +62,8 @@ struct DevicePaneView: View {
                     header
                     Divider()
                     let entries = filteredEntries
-                    FileTable(preferences: pane.columns, fields: [.name, .modified, .size], order: order,
-                              sort: { order.choose($0) }, sample: { field in
+                    FileTable(preferences: pane.columns, fields: [.name, .modified, .size], order: pane.deviceOrder,
+                              sort: { pane.deviceOrder.choose($0) }, sample: { field in
                         if field == .modified { return ["2000-12-31 23:59"] }
                         return entries.prefix(400).map(\.sizeText)
                     }) { columns in
@@ -146,7 +145,7 @@ struct DevicePaneView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("连接并解锁设备后会自动识别")
+                    Text(store.autoReconnectEnabled ? "连接并解锁设备后会自动识别" : "已关闭自动连接。手动连接后将恢复自动识别。")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }

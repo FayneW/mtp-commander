@@ -15,7 +15,7 @@ final class WindowSizing: ObservableObject {
         guard self.window !== window else { return }
         observations.removeAll()
         self.window = window
-        previous = nil
+        previous = UserDefaults.standard.string(forKey: "window.beforeMaximize").map(NSRectFromString)
         guard let window else { return }
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification,
                      NSWindow.didChangeScreenNotification, NSWindow.didEnterFullScreenNotification,
@@ -41,8 +41,10 @@ final class WindowSizing: ObservableObject {
         if Self.fills(window.frame, bounds) {
             window.setFrame(Self.restore(previous, in: bounds, minimum: window.minSize), display: true)
             previous = nil
+            UserDefaults.standard.removeObject(forKey: "window.beforeMaximize")
         } else {
             previous = window.frame
+            UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: "window.beforeMaximize")
             window.setFrame(bounds, display: true)
         }
         refresh()
@@ -89,6 +91,39 @@ struct WindowTitleArea: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) {
             if event.clickCount == 2 { sizing?.toggle() }
             else { window?.performDrag(with: event) }
+        }
+    }
+}
+
+/// Give each native split a stable identity across changes of layout and window.
+struct SplitPosition: NSViewRepresentable {
+    let name: String
+    init(_ name: String) { self.name = "commander." + name }
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ view: Anchor, context: Context) {
+        view.name = name
+        view.attach()
+    }
+
+    final class Anchor: NSView {
+        var name = ""
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            attach()
+        }
+
+        func attach() {
+            guard window != nil, !name.isEmpty else { return }
+            var ancestor = superview
+            while let parent = ancestor {
+                if let split = parent as? NSSplitView {
+                    if split.autosaveName != name { split.autosaveName = name }
+                    return
+                }
+                ancestor = parent.superview
+            }
         }
     }
 }

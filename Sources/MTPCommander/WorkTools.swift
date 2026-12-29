@@ -66,9 +66,9 @@ struct SyncPanel: View {
     let workspace: Workspace
     @State private var left: URL?
     @State private var right: URL?
-    @State private var direction = SyncDirection.send
-    @State private var hidden = false
-    @State private var contents = false
+    @AppStorage("sync.direction") private var direction = SyncDirection.send
+    @AppStorage("sync.hidden") private var hidden = false
+    @AppStorage("sync.compareContents") private var contents = false
     @State private var plan: SyncPlan?
     @State private var selection = Set<String>()
     @State private var task: Task<Void, Never>?

@@ -26,12 +26,31 @@ final class PaneState: ObservableObject, Identifiable {
     let id = UUID()
     let columns: PaneColumns
     @Published var remote: RemotePath?
-    @Published var kind: PaneKind
+    @Published var kind: PaneKind {
+        didSet { if kind != oldValue { sessionChanged?() } }
+    }
+    @Published var deviceOrder = SortOrder() {
+        didSet { if deviceOrder != oldValue { sessionChanged?() } }
+    }
+    @Published var remoteOrder = SortOrder() {
+        didSet { if remoteOrder != oldValue { sessionChanged?() } }
+    }
     @Published var deviceFolderId: UInt32 = 0
     @Published private(set) var canDeviceGoBack = false
     @Published private(set) var canDeviceGoForward = false
-    @Published var tabs: [LocalStore]
-    @Published var selectedID: UUID
+    var sessionChanged: (() -> Void)? {
+        didSet { for tab in tabs { tab.preferencesChanged = sessionChanged } }
+    }
+    @Published var tabs: [LocalStore] {
+        didSet {
+            for tab in oldValue { tab.preferencesChanged = nil }
+            for tab in tabs { tab.preferencesChanged = sessionChanged }
+            sessionChanged?()
+        }
+    }
+    @Published var selectedID: UUID {
+        didSet { if selectedID != oldValue { sessionChanged?() } }
+    }
     var localStore: LocalStore { tabs.first { $0.id == selectedID } ?? tabs[0] }
 
     private var deviceHistory: [UInt32] = [0]
@@ -45,10 +64,25 @@ final class PaneState: ObservableObject, Identifiable {
         selectedID = tab.id
     }
 
+    // The vault only remembers presentation settings, never the decrypted path.
+    static func vaultBrowser(defaults: UserDefaults = .standard) -> PaneState {
+        let pane = PaneState(directory: FileManager.default.homeDirectoryForCurrentUser, slot: -1, defaults: defaults)
+        let key = "vault.sort"
+        if let value = defaults.data(forKey: key), let order = try? JSONDecoder().decode(SortOrder.self, from: value) {
+            pane.remoteOrder = order
+        }
+        pane.sessionChanged = { [weak pane] in
+            guard let pane else { return }
+            defaults.set(try? JSONEncoder().encode(pane.remoteOrder), forKey: key)
+        }
+        return pane
+    }
+
     func addTab(_ directory: URL? = nil) {
         let tab = LocalStore(directory: directory ?? localStore.currentDirectory)
         tab.viewMode = localStore.viewMode
         tab.sort = localStore.sort
+        tab.query = localStore.query.options
         tab.showHiddenFiles = localStore.showHiddenFiles
         tabs.append(tab)
         selectedID = tab.id

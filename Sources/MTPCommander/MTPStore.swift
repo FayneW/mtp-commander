@@ -9,7 +9,17 @@ final class MTPStore: ObservableObject {
     @Published var isRefreshing = false
     @Published var transfer: TransferState?
     @Published var alertMessage: AlertMessage?
-    @Published var autoReconnectEnabled = true
+    private let defaults: UserDefaults
+    @Published private(set) var autoReconnectEnabled: Bool {
+        didSet {
+            if oldValue != autoReconnectEnabled { defaults.set(autoReconnectEnabled, forKey: "mtp.autoReconnect") }
+        }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        autoReconnectEnabled = defaults.object(forKey: "mtp.autoReconnect") as? Bool ?? true
+    }
 
     let client = MTPClient()
     weak var resumable: TransferCenter?

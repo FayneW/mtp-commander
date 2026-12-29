@@ -7,9 +7,9 @@ struct FileSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var target: URL?
-    @State private var format = ArchiveFormat.zip
-    @State private var keepBoth = false
-    @State private var preferClone = true
+    @AppStorage("archive.format") private var format = ArchiveFormat.zip
+    @AppStorage("transfer.keepBoth") private var keepBoth = false
+    @AppStorage("transfer.preferClone") private var preferClone = true
     @State private var plan = RenamePlan()
     @State private var error = ""
     @State private var folderSize = ""
@@ -175,10 +175,11 @@ struct FileSheet: View {
         guard let target else { return }
         comparing = true
         let source = dialog.directory
+        let hidden = workspace.local.showHiddenFiles
         let result = await Task.detached(priority: .utility) {
             do {
-                let a = try DirectoryReader.read(source, hidden: false).entries
-                let b = try DirectoryReader.read(target, hidden: false).entries
+                let a = try DirectoryReader.read(source, hidden: hidden).entries
+                let b = try DirectoryReader.read(target, hidden: hidden).entries
                 let src = Dictionary(a.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
                 let dst = Dictionary(b.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
                 var rows: [String] = []

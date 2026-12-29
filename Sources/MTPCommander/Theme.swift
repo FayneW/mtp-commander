@@ -59,15 +59,9 @@ struct Rule: View {
 }
 
 extension URL {
-    var folderLabel: String {
-        if path == "/" { return "Macintosh HD" }
-        if self == FileManager.default.homeDirectoryForCurrentUser { return "个人文件夹" }
-        switch path {
-        case "/Applications": return "应用程序"
-        case "/System/Applications/Utilities": return "实用工具"
-        default: return lastPathComponent
-        }
-    }
+    private static let rootVolumeName = (try? URL(fileURLWithPath: "/").resourceValues(forKeys: [.volumeNameKey]))?.volumeName ?? "Root"
+
+    var folderLabel: String { path == "/" ? Self.rootVolumeName : lastPathComponent }
 }
 
 extension LocalEntry {

@@ -41,14 +41,17 @@ struct SortOrder: Codable, Equatable {
     }
 }
 
-struct FileQuery: Equatable {
-    enum Mode: String, CaseIterable {
+struct FileQuery: Equatable, Codable {
+    // Only these search options belong in a session or a named workspace.
+    private enum CodingKeys: CodingKey { case mode, caseSensitive, recursive }
+    enum Mode: String, CaseIterable, Codable {
         case contains = "包含", wildcard = "通配符", regex = "正则表达式"
     }
     var text = ""
     var mode = Mode.contains
     var caseSensitive = false
     var recursive = false
+    var options: FileQuery { FileQuery(mode: mode, caseSensitive: caseSensitive, recursive: recursive) }
     var isRecursive: Bool { recursive && !text.isEmpty }
 
     func matcher() throws -> (String) -> Bool {
